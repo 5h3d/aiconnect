@@ -51,6 +51,16 @@ function callbackResult(params: URLSearchParams, state: string): string | Error 
   return new Error(params.get('error') === 'access_denied' ? DECLINED : 'TensorPass sent back no code.');
 }
 
+// The address a request asks for on this computer, or null: a path such as `//` names no address here, and the
+// request that sends it is a stray one, which must not end the command.
+function requestedAddress(path: string | undefined, port: number): URL | null {
+  try {
+    return new URL(path ?? '/', `http://127.0.0.1:${port}`);
+  } catch {
+    return null;
+  }
+}
+
 // Serves the one `/callback` request that carries this sign in's state, then closes.
 async function listenForCallback(state: string, timeoutMs: number): Promise<Callback> {
   const server = createServer();
@@ -71,8 +81,8 @@ async function listenForCallback(state: string, timeoutMs: number): Promise<Call
     };
     const timer = setTimeout(() => finish(new Error(TIMED_OUT)), timeoutMs);
     server.on('request', (request, response) => {
-      const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`);
-      const result = url.pathname === '/callback' ? callbackResult(url.searchParams, state) : null;
+      const url = requestedAddress(request.url, port);
+      const result = url?.pathname === '/callback' ? callbackResult(url.searchParams, state) : null;
       const headers = { 'Content-Type': 'text/plain; charset=utf-8', Connection: 'close' };
       if (result === null) {
         response.writeHead(404, headers).end('This address answers the TensorPass sign in of the command line.\n');

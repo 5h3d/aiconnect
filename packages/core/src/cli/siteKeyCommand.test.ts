@@ -123,6 +123,28 @@ test('a declined sign in stops the command with the reason, and one that never c
   assert.equal(silent.calls.length, 0);
 });
 
+test('a request whose path names no address is a stray one, and the sign in still completes', async () => {
+  const { fetch, challenge } = playedGateway();
+  const strays: number[] = [];
+  let back: Promise<unknown> = Promise.resolve();
+  const openBrowser = (address: string) => {
+    const url = new URL(address);
+    challenge.value = url.searchParams.get('code_challenge') ?? '';
+    const callback = new URL(url.searchParams.get('redirect_uri')!);
+    back = (async () => {
+      for (const unreadable of ['//', '///', '//:80']) {
+        strays.push((await globalThis.fetch(`${callback.origin}${unreadable}`)).status);
+      }
+      callback.search = new URLSearchParams({ state: url.searchParams.get('state')!, code: 'code-1' }).toString();
+      await globalThis.fetch(callback);
+    })();
+  };
+  const siteKey = await run({ fetch, openBrowser }) as { key: string };
+  await back;
+  assert.deepEqual(strays, [404, 404, 404]);
+  assert.equal(siteKey.key, 'tpk_abcdefghijklmnopqrstuvwx');
+});
+
 test('the key goes where the project reads it: Vite, WordPress or a script tag', (t) => {
   const vite = project({ devDependencies: { vite: '8.3.6' } });
   const plain = project(null);
