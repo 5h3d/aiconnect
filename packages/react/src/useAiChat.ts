@@ -157,7 +157,7 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
   const { client, moduleMessages, failureMessages } = useAiConnect();
   const { tools, guards, toolImages = true, approval } = options;
   const { transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef } = chat;
-  const { setGuard, setTurns, setFailure, setBusy } = chat;
+  const { setGuard, setTurns, setFailure, setBusy, latestTurnsRef } = chat;
   return useCallback(function contextOf(connection: SendContext['connection']): SendContext {
     activeGuardRef.current ??= createChatGuard(guards);
     setGuard(activeGuardRef.current);
@@ -175,12 +175,12 @@ function useRunContext(options: UseAiChatOptions, chat: ChatState, left: RefObje
       : undefined;
     const conversation = conversationId();
     return { connection, toolImages, guard: activeGuardRef.current, tools, approval: chatApproval,
-      transcript: transcriptRef, turnStarts: turnStartsRef, keep, restarts: restartsRef, running: runningRef, setTurns,
-      setFailure, setBusy, copy: moduleMessages, failures: { client, messages: failureMessages },
-      ...(conversation && { conversationId: conversation }) };
+      transcript: transcriptRef, turns: latestTurnsRef, turnStarts: turnStartsRef, keep, restarts: restartsRef,
+      running: runningRef, setTurns, setFailure, setBusy, copy: moduleMessages,
+      failures: { client, messages: failureMessages }, ...(conversation && { conversationId: conversation }) };
   }, [client, tools, guards, toolImages, approval, moduleMessages, failureMessages, left, keep, conversationId,
-    transcriptRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, setGuard, setTurns,
-    setFailure, setBusy]);
+    transcriptRef, latestTurnsRef, turnStartsRef, restartsRef, runningRef, activeGuardRef, approvalMemoryRef, setGuard,
+    setTurns, setFailure, setBusy]);
 }
 
 // The runs a chat starts on the connection of that moment, unless the chat left the page: a question, and the last
