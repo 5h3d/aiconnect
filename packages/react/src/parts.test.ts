@@ -145,6 +145,26 @@ test('a tool still working when the visitor stopped the answer shows as stopped,
   assert.ok(hostList.includes('data-status="running"'), hostList);
 });
 
+test('a long tool argument is cut by characters, so an emoji at the cut stays whole', () => {
+  const draw = (query: string) => renderToStaticMarkup(createElement(parts.PartsProvider, {
+    locale: 'en', children: createElement(parts.ToolActivityList, {
+      tools: [{ call: { id: 'c1', name: 'search', arguments: { query } }, result: null }],
+    }),
+  }));
+  // `query ` and 52 letters put the emoji across the cut in UTF-16 units.
+  const cut = draw(`${'a'.repeat(52)}🎉🎉🎉 gifts`);
+  const args = /<span class="aic-tool-args">([^<]*)<\/span>/.exec(cut)?.[1] ?? '';
+  assert.equal(args, `query ${'a'.repeat(52)}🎉…`, cut);
+  assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(args), args);
+  // `query ` and 54 emoji make 60 characters, which fit, and one emoji more is cut to 59 and the ellipsis.
+  assert.ok(draw('🎉'.repeat(54)).includes(`>query ${'🎉'.repeat(54)}</span>`));
+  for (const count of [55, 60, 5000]) {
+    assert.ok(draw('🎉'.repeat(count)).includes(`>query ${'🎉'.repeat(53)}…</span>`), `${count} emoji`);
+  }
+  const short = draw('calm reads 📚');
+  assert.ok(short.includes('<span class="aic-tool-args">query calm reads 📚</span>'), short);
+});
+
 test('a call whose outcome is unknown shows as stopped, and only a call that failed says so', () => {
   const call = { id: 'o1', name: 'place_order', arguments: { title: 'Piranesi' } };
   const draw = (result: string) => renderToStaticMarkup(createElement(parts.PartsProvider, {
