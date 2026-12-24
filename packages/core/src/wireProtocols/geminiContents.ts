@@ -161,16 +161,60 @@ function jsonSchemaOf(schema: JsonSchema): JsonSchema {
     converted.enum = [...converted.enum, null];
   }
   if (schema.properties) {
-    const properties = Object.entries(schema.properties as Record<string, JsonSchema>);
-    converted.properties = Object.fromEntries(properties.map(([name, value]) => [name, jsonSchemaOf(value)]));
+    const properties = Object.entries(schema.properties as Record<string, JsonSchema | null>);
+    converted.properties = Object.fromEntries(properties.map(([name, value]) => [name, jsonSchemaOf(value ?? {})]));
   }
   if (schema.items) {
-    converted.items = jsonSchemaOf(schema.items as JsonSchema);
+    converted.items = Array.isArray(schema.items)
+      ? schema.items.map((item) => jsonSchemaOf(item as JsonSchema))
+      : jsonSchemaOf(schema.items as JsonSchema);
   }
   if (Array.isArray(schema.anyOf)) {
     converted.anyOf = (schema.anyOf as JsonSchema[]).map(jsonSchemaOf);
   }
   return converted;
+}
+
+const isAbsent = (value: unknown): value is null | undefined => value === undefined || value === null;
+
+function isObject(value: unknown): value is JsonSchema {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// The schema the app wrote at `field`, once every place `jsonSchemaOf` reads a schema holds an object: the schema
+// itself, each of its properties, its items and each entry of its anyOf. Anything else is the app's mistake, answered
+// with a 400 that names where it is. Converted, a string would spread into its characters, and a number, a boolean or a
+// list would become `{}`, a schema that takes any value. A property that is null passes, since Google's API takes it,
+// and is converted as a schema with no constraint.
+function checkedSchema(schema: unknown, field: string): JsonSchema {
+  if (!isObject(schema)) {
+    throw invalidField(field, 'an object');
+  }
+  const { properties, items, anyOf } = schema;
+  if (!isAbsent(properties)) {
+    if (!isObject(properties)) {
+      throw invalidField(`${field}.properties`, 'an object');
+    }
+    for (const [name, property] of Object.entries(properties)) {
+      if (property !== null) {
+        checkedSchema(property, `${field}.properties.${name}`);
+      }
+    }
+  }
+  if (Array.isArray(items)) {
+    items.forEach((item, index) => checkedSchema(item, `${field}.items.${index}`));
+  } else if (!isAbsent(items)) {
+    checkedSchema(items, `${field}.items`);
+  }
+  if (Array.isArray(anyOf)) {
+    anyOf.forEach((entry, index) => checkedSchema(entry, `${field}.anyOf.${index}`));
+  }
+  return schema;
+}
+
+// The schema at `field` checked and converted, or undefined when the app left it out or sent null.
+function schemaAt(schema: unknown, field: string): JsonSchema | undefined {
+  return isAbsent(schema) ? undefined : jsonSchemaOf(checkedSchema(schema, field));
 }
 
 // An image, or a PDF or a text file given inline. A file Gemini fetches by its address is an image.
@@ -343,7 +387,8 @@ function readTools(tools: GenerateBody['tools']): ToolDefinition[] | undefined {
     return declarations.map(({ name, description, parameters, parametersJsonSchema }) => ({
       name,
       description: description ?? '',
-      inputSchema: parametersJsonSchema ?? (parameters ? jsonSchemaOf(parameters) : EMPTY_PARAMETERS),
+      inputSchema: parametersJsonSchema ?? schemaAt(parameters, 'tools.functionDeclarations.parameters')
+        ?? EMPTY_PARAMETERS,
     }));
   });
 }
@@ -417,7 +462,7 @@ function read(raw: Record<string, unknown>, url: URL): WireRequest {
   const body = raw as GenerateBody;
   const generation = body.generationConfig ?? {};
   const { responseJsonSchema, responseSchema } = generation;
-  const schema = responseJsonSchema ?? (responseSchema ? jsonSchemaOf(responseSchema) : undefined);
+  const schema = responseJsonSchema ?? schemaAt(responseSchema, 'generationConfig.responseSchema');
   const json = generation.responseMimeType === 'application/json';
   const { tools, toolChoice } = readToolUse(body);
   return {
