@@ -3,7 +3,8 @@
 // goes out at once to TensorPass's free answers while the visitor has some left. Otherwise that question opens the
 // connect window and stays on screen; it goes out on its own once the wallet connects the site or the
 // visitor signs in on the page, and stays with the connection step while a sign in waits. Signing out of a
-// web account starts the conversation again from the connection step. Another iPhone browser's hand over to
+// web account starts the conversation again from the connection step, and so does a module shown again after a sign
+// out or another sign in it missed while React kept it hidden. Another iPhone browser's hand over to
 // Safari carries that question, which comes back in Safari as a draft in the question box (useDraftText.ts). The
 // conversation is kept for the tab's visit under a key named after the module's form (savedConversation.ts).
 
@@ -11,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { answeringState } from '@tensorpass/aiconnect';
 import type { ApprovalSetting, ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
-import { useChatKeptUnder } from '../../useAiChat.ts';
+import { useChatKeptUnder, useSignInEnd } from '../../useAiChat.ts';
 import { useConversationKey } from '../../useKeptConversation.ts';
 import type { ChatVariant } from '../../savedConversation.ts';
 import type { AskedQuestion, ChatTurn } from '../../useAiChat.ts';
@@ -113,20 +114,6 @@ function useCarriedDraft(): string {
   return draft;
 }
 
-// Starts the conversation again when the web account that answered it signs out, by the visitor or because
-// its credential stopped opening the account: its answers and errors belong to that account.
-function useResetOnSignOut(reset: () => void) {
-  const { client } = useAiConnect();
-  const previous = useRef<ConnectionState>(client.state);
-  useEffect(() => client.subscribe((next) => {
-    const before = previous.current;
-    previous.current = next;
-    if (before.status === 'connected' && before.account && next.status !== 'connected') {
-      reset();
-    }
-  }), [client, reset]);
-}
-
 // The refusals that end TensorPass's free answers on the page (freeAnswers.ts of the core).
 const FREE_ENDED = new Set<string>(['free_used', 'free_busy', 'free_refused']);
 
@@ -191,7 +178,13 @@ export function useModuleChat({ system, tools, mcp, guards, toolImages, approval
     resetChat();
     forget();
   }, [dropWait, resetChat, forget]);
-  useResetOnSignOut(reset);
+  // The chat starts again as the sign in that answered it ends (useAiChat.ts), and the question it kept and the wait
+  // for a sign in go with it.
+  const signInEnded = useCallback(() => {
+    dropWait();
+    forget();
+  }, [dropWait, forget]);
+  useSignInEnd(signInEnded);
 
   // Try again. A turn that failed before any of its tools ran is asked again in its place through `ask`, which
   // connects the site first when the visitor's AI left the page; the chat continues a turn whose tools ran.
