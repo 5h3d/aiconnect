@@ -150,6 +150,8 @@ To try a page, you need one account connected in AI Wallet, either in a desktop 
 
 ## Quickstart with React
 
+To see a chat before you install anything, open the [bookshop example in StackBlitz](https://stackblitz.com/github/tensorpass/aiconnect/tree/main/examples/web-components?file=index.html) and open its preview in its own tab, where AI Wallet works. The example uses the Web Components.
+
 The React quickstart adds an AI chat to your app in two files. Wrap the app in the provider once, with a client built with [the site key](#the-site-key) from `.env.local`:
 
 ```tsx
