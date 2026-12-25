@@ -40,22 +40,45 @@ const ERROR_DETAIL_LENGTH = 300;
 interface ProviderError {
   message?: unknown;
   code?: unknown;
-  metadata?: { limit_source?: unknown };
+  metadata?: {
+    limit_source?: unknown;
+    error_type?: unknown;
+    provider_code?: unknown;
+    provider_error_code?: unknown;
+  } | null;
+}
+
+const TOO_LONG = 'context_length_exceeded';
+// OpenRouter checks a conversation's length before it asks a provider, and names that refusal in its message only:
+// "This endpoint's maximum context length is 16384 tokens. However, you requested about 31250 tokens".
+const TOO_LONG_MESSAGE = /\bmaximum context length is \d[\d,]* tokens\b/i;
+
+// Whether OpenRouter refused a conversation longer than the model reads: by its typed error, by the code of the
+// provider that refused it, which it sends under either name, or by its own 400 message. No other code of a
+// provider is read, since a quota or a key it names is the one OpenRouter holds there and not the visitor's.
+function isTooLong({ message, metadata }: ProviderError, status: number): boolean {
+  return [metadata?.error_type, metadata?.provider_code, metadata?.provider_error_code].includes(TOO_LONG)
+    || (status === 400 && typeof message === 'string' && TOO_LONG_MESSAGE.test(message));
 }
 
 // The code that names a refusal more precisely than its status: the gateway's `error.code`, or for OpenRouter,
-// whose `error.code` is the status, the budget that stopped the request (`metadata.limit_source`).
-function providerCodeOf(detail: ProviderError | undefined): string | undefined {
+// whose `error.code` is the status, the budget that stopped the request (`metadata.limit_source`) or the length of
+// the conversation.
+function providerCodeOf(detail: ProviderError | undefined, status: number): string | undefined {
   if (typeof detail?.code === 'string') {
     return detail.code;
   }
   const source = detail?.metadata?.limit_source;
-  return typeof source === 'string' ? source : undefined;
+  if (typeof source === 'string') {
+    return source;
+  }
+  return detail && isTooLong(detail, status) ? TOO_LONG : undefined;
 }
 
 // The message OpenRouter and the plan gateway both put in `error.message`, or the start of the body, and
 // the code of `providerCodeOf`, by which the chat tells a plan without a subscription from other refusals.
 async function refusalOf(config: WebSessionConfig, response: Response): Promise<WalletRequestError> {
+  const status = response.status;
   // The whole body is parsed: a JSON refusal cut first stops parsing, and its message and code are lost.
   // OpenRouter's content policy 403 carries the provider's whole payload in `metadata.raw`, for which its docs
   // give no limit (https://openrouter.ai/docs/api/reference/errors-and-debugging).
@@ -65,11 +88,10 @@ async function refusalOf(config: WebSessionConfig, response: Response): Promise<
   try {
     const detail = (JSON.parse(text) as { error?: ProviderError }).error;
     message = typeof detail?.message === 'string' ? detail.message : message;
-    code = providerCodeOf(detail);
+    code = providerCodeOf(detail, status);
   } catch {
     // The body is not JSON; its start stands as the message.
   }
-  const status = response.status;
   return new WalletRequestError(
     `${config.providerName}: ${message || `HTTP ${status}`}`, status, undefined, refusalCodeOf(status, code),
   );
@@ -177,7 +199,7 @@ function throwStreamError(config: WebSessionConfig, event: Record<string, unknow
   if (failure) {
     const message = typeof failure.message === 'string' ? failure.message : 'the answer stopped';
     const status = typeof failure.code === 'number' ? failure.code : UNREACHABLE_STATUS;
-    const code = started ? 'answer_interrupted' : refusalCodeOf(status, providerCodeOf(failure));
+    const code = started ? 'answer_interrupted' : refusalCodeOf(status, providerCodeOf(failure, status));
     throw new WalletRequestError(`${config.providerName}: ${message}`, status, undefined, code);
   }
 }
