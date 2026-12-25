@@ -348,7 +348,8 @@ final class AIConnect_Mcp {
 	private static function summary( WP_Post $post ): array {
 		return array(
 			'id'      => $post->ID,
-			'title'   => wp_specialchars_decode( get_the_title( $post ), ENT_QUOTES ),
+			// get_the_title() turns a straight apostrophe into the entity &#8217;, which wp_specialchars_decode() leaves.
+			'title'   => html_entity_decode( get_the_title( $post ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
 			'url'     => get_permalink( $post ),
 			'date'    => get_post_time( 'Y-m-d', true, $post ),
 			'excerpt' => wp_trim_words( self::plain_text( self::shown_excerpt( $post ) ), self::EXCERPT_WORDS, '…' ),

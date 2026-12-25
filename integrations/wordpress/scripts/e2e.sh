@@ -34,6 +34,9 @@ wp post create --post_type=post --post_status=publish --post_title='Cold proofin
   --post_content='<!-- wp:paragraph --><p>Proof the dough at 4 degrees for 14 hours.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=draft --post_title='Draft about rye bread' \
   --post_content='This draft stays out of the tools.'
+# A straight apostrophe in the title, which WordPress turns into the entity &#8217;.
+wp post create --post_type=post --post_status=publish --post_title="Don't rush the proof" \
+  --post_content='<!-- wp:paragraph --><p>Autolyse the flour and water for an hour before you add salt.</p><!-- /wp:paragraph -->'
 # A page longer than one part of get_post, whose answer comes after the first part.
 questions="$(for n in $(seq 1 200); do
   printf '<!-- wp:paragraph --><p>Question %d: every class starts at nine and ends at noon.</p><!-- /wp:paragraph -->' "$n"

@@ -98,6 +98,11 @@ test('the MCP server serves the published posts and pages only', async () => {
   const shaped = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: shaping.id } })));
   expect(shaped.content).toBe('Shaping Fold the dough\'s edges in. Fold Roll');
 
+  // WordPress writes the apostrophe of a title as the entity &#8217;, which the title gives as a character.
+  const proof = await client.callTool({ name: 'search_posts', arguments: { query: 'autolyse' } });
+  const [note] = JSON.parse(toolText(proof));
+  expect(note.title).toBe('Don’t rush the proof');
+
   const draft = await client.callTool({ name: 'search_posts', arguments: { query: 'rye' } });
   expect(toolText(draft)).toContain('No post or page matches');
   const missing = await client.callTool({ name: 'get_post', arguments: { id: 999999 } });
