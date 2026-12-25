@@ -13,6 +13,7 @@ import { WalletRequestError } from '../walletProvider.ts';
 import { AnswerAssembly, requestBody } from './openAiWire.ts';
 import type { Chunk } from './openAiWire.ts';
 import { PROVIDER_SILENCE_MS, ProviderSilence } from './providerSilence.ts';
+import { SessionReasoning } from './reasoningDetails.ts';
 import { serverSentEvents } from './serverSentEvents.ts';
 import type { WebAccountId, WebCredential } from './webAccountStore.ts';
 
@@ -32,6 +33,9 @@ export interface WebSessionConfig {
   onRefused: (refused: WebCredential) => void;
   headers?: Record<string, string>;
   fetch?: HttpFetch;
+  // Whether another provider may answer the next call, as behind the free answers. Reasoning stays with the model that
+  // wrote it, so such a session sends none back.
+  mixesProviders?: boolean;
 }
 
 // The characters of a refusal's body read for its message.
@@ -141,22 +145,26 @@ function silentProvider(config: WebSessionConfig, started: boolean): WalletReque
   return new WalletRequestError(message, SILENT_STATUS, undefined, started ? 'answer_interrupted' : 'provider_down');
 }
 
-// A chat call and the silence limit it runs under, which the page's stop aborts as well.
+// A chat call, the reasoning its session keeps, and the silence limit it runs under, which the page's stop aborts as
+// well.
 interface ChatCall {
   config: WebSessionConfig;
+  reasoning?: SessionReasoning;
   request: ChatRequest;
   silence: ProviderSilence;
 }
 
 // The call, whose wait for the headers counts as silence. A provider silent until the limit failed before any text.
-async function send({ config, request, silence }: ChatCall, headers: Record<string, string>): Promise<Response> {
+async function send(
+  { config, reasoning, request, silence }: ChatCall, headers: Record<string, string>,
+): Promise<Response> {
   silence.heard();
   try {
     const response = await reaching(config.providerName, config.fetch ?? fetch)(config.endpoint, {
       method: 'POST',
       signal: silence.signal,
       headers: { 'Content-Type': 'application/json', ...config.headers, ...headers },
-      body: JSON.stringify(requestBody(config.model, request)),
+      body: JSON.stringify(requestBody(config.model, request, reasoning)),
     });
     silence.heard();
     return response;
@@ -218,9 +226,11 @@ function brokenStream(config: WebSessionConfig, failure: unknown, started: boole
 // neither was cut off: the text already streamed stays, and the answer is interrupted.
 const NO_FINISH_SIGNAL = 'the answer ended without a finish signal';
 
-async function chat(config: WebSessionConfig, request: ChatRequest): Promise<ChatResponse> {
+async function chat(
+  config: WebSessionConfig, reasoning: SessionReasoning | undefined, request: ChatRequest,
+): Promise<ChatResponse> {
   const silence = new ProviderSilence(request.signal);
-  const call = { config, request, silence };
+  const call = { config, reasoning, request, silence };
   try {
     return await streamedAnswer(call, await answered(call));
   } finally {
@@ -228,7 +238,9 @@ async function chat(config: WebSessionConfig, request: ChatRequest): Promise<Cha
   }
 }
 
-async function streamedAnswer({ config, request, silence }: ChatCall, response: Response): Promise<ChatResponse> {
+async function streamedAnswer(
+  { config, reasoning, request, silence }: ChatCall, response: Response,
+): Promise<ChatResponse> {
   const answer = new AnswerAssembly(config.model);
   let started = false;
   const start = () => {
@@ -252,7 +264,9 @@ async function streamedAnswer({ config, request, silence }: ChatCall, response: 
       throw brokenStream(config, new Error(NO_FINISH_SIGNAL), started);
     }
     start();
-    return answer.response(request.messages);
+    const whole = answer.response(request.messages);
+    reasoning?.write(whole.message.toolCalls, answer.reasoning);
+    return whole;
   } catch (failure) {
     if (silence.expired && !request.signal?.aborted) {
       throw silentProvider(config, started);
@@ -267,5 +281,6 @@ async function streamedAnswer({ config, request, silence }: ChatCall, response: 
 }
 
 export function webSession(config: WebSessionConfig): ProviderSession {
-  return { providerId: config.providerId, model: config.model, chat: (request) => chat(config, request) };
+  const reasoning = config.mixesProviders ? undefined : new SessionReasoning();
+  return { providerId: config.providerId, model: config.model, chat: (request) => chat(config, reasoning, request) };
 }
