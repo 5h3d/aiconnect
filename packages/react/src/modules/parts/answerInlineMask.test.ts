@@ -16,6 +16,10 @@ test('the asterisks that mask a card number are text', () => {
     'From ****4242 to ****1111',
     '**** 4242 and **** 1111',
     'Checking (**** 4242) to Savings (**** 1111)',
+    'From "**** 4242" to "**** 1111"',
+    "From '**** 4242' to '**** 1111'",
+    'From \u201c**** 4242\u201d to \u201c**** 1111\u201d',
+    'Cards ("**** 4242", "**** 1111")',
   ];
   for (const line of lines) {
     assert.deepEqual(inlineRuns(line), [plain(line)], line);
@@ -34,4 +38,8 @@ test('bold, italic and code words around a masked number are drawn as they are',
 
 test('four asterisks right after a word close its bold words and open the next ones', () => {
   assert.deepEqual(inlineRuns('**Price****Stock**'), [strong(plain('Price')), strong(plain('Stock'))]);
+  assert.deepEqual(inlineRuns('**"Price"****Stock**'), [strong(plain('"Price"')), strong(plain('Stock'))]);
+  assert.deepEqual(inlineRuns('**\u201ePreis\u201c****Stock**'), [
+    strong(plain('\u201ePreis\u201c')), strong(plain('Stock')),
+  ]);
 });

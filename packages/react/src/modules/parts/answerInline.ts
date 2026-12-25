@@ -80,10 +80,11 @@ const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
 const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
 const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
 const EM = new RegExp(String.raw`\*(${EM_WORDS})\*(?!\*${PLAIN}+\*\*)`, 'y');
-// The asterisks that mask a card number, as in `from **** 4242 to **** 1111`: four or more that start a word. Bold
-// words open on two and bold italic ones on three, so these open none. Four right after a word stay marks, since they
-// close its bold words and open the next ones, as in `**Price****Stock**`.
-const MASK = /(?<![^\s(])\*{4,}/g;
+// The asterisks that mask a card number, as in `from **** 4242 to **** 1111`: four or more that start a word, after a
+// quotation mark that opens it as well. Bold words open on two and bold italic ones on three, so these open none. Four
+// right after a word, or after the quotation mark that closes it, stay marks, since they close its bold words and open
+// the next ones, as in `**Price****Stock**`.
+const MASK = /(?<=(?:^|[\s(])["'\u201c\u2018\u201e\u201a\u00ab]?)\*{4,}/g;
 const LABEL_END = /[\]\n]/g;
 const BACKTICK = 0x60;
 // The characters a mark starts on, by their code: the reading looks each character of a line up here, which a
