@@ -137,7 +137,7 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
          {free?.left ? <p role="status">Free answers left: {free.left}</p> : null}
          {answering || busy ? (
            <form onSubmit={ask}>
-             <input value={question} disabled={busy} placeholder="Ask a question"
+             <input aria-label="Your question" value={question} disabled={busy} placeholder="Ask a question"
                onChange={(event) => setQuestion(event.target.value)} />
              {busy ? <button type="button" onClick={stop}>Stop</button> : <button type="submit">Send</button>}
            </form>
