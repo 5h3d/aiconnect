@@ -73,17 +73,22 @@ function repeatsBlocks(structured: unknown, content: ContentBlock[]): boolean {
   return Object.keys(others).length === 0 && (inBlocks([value]) || (Array.isArray(result) && inBlocks(result)));
 }
 
+const holdsJson = (text: string) => typeof textValue(text) === 'object';
+
+// A text as it goes into a JSON document. An object or a list stays as the tool wrote it, since reading it and writing
+// it again would round a long order number.
+const asJson = (text: string) => (holdsJson(text) ? text : JSON.stringify(text));
+
 export function toolResultText(result: ResultContent): string {
   const { content = [] } = result;
   const structured = unmirrored(result);
   if (structured === undefined && content.every((block) => block.type === 'text')) {
     // The Python SDK sends each item of a list as a block of its own. Their texts one under the other are not JSON, so
-    // the answer guard would find no address in them and hold back an answer that links to one. An object or a list
-    // goes in as the tool wrote it, since reading it and writing it again would round a long order number.
-    const isJson = content.map((block) => typeof textValue(block.text) === 'object');
-    return content.length > 1 && isJson.includes(true)
-      ? `{"content":[${content.map(({ text }, index) => (isJson[index] ? text : JSON.stringify(text))).join(',')}]}`
-      : content.map((block) => block.text).join('\n');
+    // the answer guard would find no address in them and hold back an answer that links to one.
+    const texts = content.map((block) => block.text);
+    return texts.length > 1 && texts.some(holdsJson)
+      ? `{"content":[${texts.map(asJson).join(',')}]}`
+      : texts.join('\n');
   }
   if (content.length === 0) {
     return JSON.stringify(structured);
