@@ -1,5 +1,6 @@
 // What the model reads of an MCP tool result. Every block of the result reaches the model and none is dropped. A
-// result of text blocks alone reads as their text, as the tool wrote it. When the model reads images in tool results,
+// result of text blocks alone reads as their text, as the tool wrote it, and as one JSON document when it has several
+// and one of them holds an object or a list in JSON. When the model reads images in tool results,
 // a result with images reads as parts, one per block: a text block as its text, an image block as the image, and
 // any other block, and the structured content when no text block already holds it, as its JSON. Any other result
 // reads as one JSON document holding each block, plus the structured content when the blocks do not already hold it.
@@ -76,7 +77,12 @@ export function toolResultText(result: ResultContent): string {
   const { content = [] } = result;
   const structured = unmirrored(result);
   if (structured === undefined && content.every((block) => block.type === 'text')) {
-    return content.map((block) => block.text).join('\n');
+    // The Python SDK sends each item of a list as a block of its own. Their texts one under the other are not JSON, so
+    // the answer guard would find no address in them and hold back an answer that links to one.
+    const values = content.map(blockValue);
+    return values.length > 1 && values.some((value) => typeof value === 'object')
+      ? JSON.stringify({ content: values })
+      : content.map((block) => block.text).join('\n');
   }
   if (content.length === 0) {
     return JSON.stringify(structured);
