@@ -74,6 +74,15 @@ test('a list of objects sent as one text block per item keeps each address a lin
   assert.equal(toolResultText({ content: [content[0]] }), content[0].text);
 });
 
+// `JSON.parse` rounds a number above 9007199254740991, and an order number is often longer.
+test('a list sent as one text block per item keeps each number as the tool wrote it', () => {
+  const rows = ['{"order": 1234567890123456789, "price": 10.00}', '{"order": 2, "price": 5.50}'];
+  const content = ['Two "open" orders.', ...rows].map((text) => ({ type: 'text' as const, text }));
+  const text = toolResultText({ content });
+  assert.equal(text, `{"content":["Two \\"open\\" orders.",${rows.join(',')}]}`);
+  assert.equal(JSON.parse(text).content.length, 3);
+});
+
 test('structured content that holds more than the text blocks is kept beside them', () => {
   const content = [{ type: 'text' as const, text: 'Open' }];
   for (const structuredContent of [{ result: ['Open', null] }, { result: [['Open']] }, { result: 'Open', until: 18 }]) {

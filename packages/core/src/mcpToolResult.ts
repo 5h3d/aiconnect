@@ -78,10 +78,11 @@ export function toolResultText(result: ResultContent): string {
   const structured = unmirrored(result);
   if (structured === undefined && content.every((block) => block.type === 'text')) {
     // The Python SDK sends each item of a list as a block of its own. Their texts one under the other are not JSON, so
-    // the answer guard would find no address in them and hold back an answer that links to one.
-    const values = content.map(blockValue);
-    return values.length > 1 && values.some((value) => typeof value === 'object')
-      ? JSON.stringify({ content: values })
+    // the answer guard would find no address in them and hold back an answer that links to one. An object or a list
+    // goes in as the tool wrote it, since reading it and writing it again would round a long order number.
+    const isJson = content.map((block) => typeof textValue(block.text) === 'object');
+    return content.length > 1 && isJson.includes(true)
+      ? `{"content":[${content.map(({ text }, index) => (isJson[index] ? text : JSON.stringify(text))).join(',')}]}`
       : content.map((block) => block.text).join('\n');
   }
   if (content.length === 0) {
