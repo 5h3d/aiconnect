@@ -11,6 +11,7 @@ import { createAnswerReader } from './answerReading.ts';
 import { AnswerCode } from './AnswerCode.tsx';
 import { Runs } from './AnswerRuns.tsx';
 import { AnswerTable } from './AnswerTable.tsx';
+import { hasArabicLetters } from './arabicLetters.ts';
 import { mixedDirection } from './textDirection.ts';
 import type { Direction } from './textDirection.ts';
 
@@ -97,7 +98,11 @@ export function AnswerText({ text, streaming, linkAllowed, blocked }: AnswerText
   }
   const caret = streaming ? <span className="aic-caret" aria-hidden="true" /> : null;
   return (
-    <div className="aic-answer" data-blocked={blocked || undefined}>
+    <div
+      className="aic-answer"
+      data-blocked={blocked || undefined}
+      data-arabic={(blocked && hasArabicLetters(text)) || undefined}
+    >
       {blocks.map((block, index) => (
         <Block key={index} block={block} caret={index === blocks.length - 1 ? caret : null} />
       ))}
