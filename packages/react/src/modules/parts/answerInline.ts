@@ -80,6 +80,10 @@ const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
 const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
 const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
 const EM = new RegExp(String.raw`\*(${EM_WORDS})\*(?!\*${PLAIN}+\*\*)`, 'y');
+// The asterisks that mask a card number, as in `from **** 4242 to **** 1111`: four or more that start a word. Bold
+// words open on two and bold italic ones on three, so these open none. Four right after a word stay marks, since they
+// close its bold words and open the next ones, as in `**Price****Stock**`.
+const MASK = /(?<![^\s(])\*{4,}/g;
 const LABEL_END = /[\]\n]/g;
 const BACKTICK = 0x60;
 // The characters a mark starts on, by their code: the reading looks each character of a line up here, which a
@@ -410,12 +414,13 @@ function codeText(code: string): string {
 // letter, since a code span is read before them, as in CommonMark. An asterisk in `*.ts` or `SELECT *` then
 // neither closes the bold words around the span nor opens italic ones. The spans are the ones `codeAt` reads:
 // a run of backticks that no backslash escapes, closed by the next run of the same length on the line. Each
-// length's runs are searched once, from where the last search of that length stopped, so a line is read once.
+// length's runs are searched once, from where the last search of that length stopped, so a line is read once. The
+// asterisks of a masked number become letters too.
 function boldReading(reading: LineReading): string {
   if (reading.boldReading !== undefined) {
     return reading.boldReading;
   }
-  const { text } = reading;
+  const text = reading.text.replace(MASK, (mask) => 'x'.repeat(mask.length));
   if (!text.includes('\x60')) {
     reading.boldReading = text;
     return text;
