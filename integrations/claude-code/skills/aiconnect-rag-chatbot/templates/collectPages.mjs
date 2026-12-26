@@ -104,14 +104,30 @@ function nodeAfter(node, root) {
   return null;
 }
 
-// Whether a button is the question of an FAQ accordion, which opens the answer right under it: the next text of `root`
-// is in the element its aria-controls names. The words of such a button stay in the text. An answer that is hidden or
+// Whether a heading has a word of its own beside its buttons, as "Shipping" beside "Show". It then names a section, and
+// its button asks no question. The number of a question, such as "1.", is no word.
+function hasOwnWord(heading) {
+  const pending = [heading];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (node.nodeName === '#text' && /\p{L}/u.test(node.value)) {
+      return true;
+    }
+    if (node.childNodes && !isLeftOut(node, false)) {
+      pushChildren(pending, node, (child) => child);
+    }
+  }
+  return false;
+}
+
+// The answer a button opens when the button is the question of an FAQ accordion, else null: the next text of `root` is
+// in the element its aria-controls names. The words of such a button stay in the text. An answer that is hidden or
 // missing leaves its question out too, since the question would stand above the text of something else. A button that
 // opens a menu says so with aria-haspopup.
-function asksForNextText(button, root, dropSiteFrame) {
+function answerOf(button, root, dropSiteFrame) {
   const attribs = Object.fromEntries((button.attrs ?? []).map(({ name, value }) => [name, value]));
   if (button.nodeName !== 'button' || isHidden(button) || !('aria-expanded' in attribs) || 'aria-haspopup' in attribs) {
-    return false;
+    return null;
   }
   const ids = (attribs['aria-controls'] ?? '').split(/\s+/).filter(Boolean);
   let answer = null;
@@ -119,10 +135,10 @@ function asksForNextText(button, root, dropSiteFrame) {
   let next = ids.length ? nodeAfter(button, root) : null;
   while (next && next !== end) {
     if (next.nodeName === '#text' && next.value.trim() && isShownText(next)) {
-      return answer !== null;
+      return answer;
     }
     if (!answer && next.nodeName === 'button') {
-      return false;
+      return null;
     }
     if (!answer && next.attrs?.some(({ name, value }) => name === 'id' && ids.includes(value))) {
       answer = next;
@@ -131,7 +147,7 @@ function asksForNextText(button, root, dropSiteFrame) {
     const [child] = isLeftOut(next, dropSiteFrame) ? [] : next.childNodes ?? [];
     next = child ?? nodeAfter(next, root);
   }
-  return false;
+  return null;
 }
 
 // The first element named `name` in document order that a visitor sees. Walked with a stack, not recursion, so a
@@ -154,39 +170,58 @@ function findFirst(root, name) {
 // The text of `root`, a blank line before each block and each heading turned into a Markdown heading. A heading
 // with no text, such as a logo image in an <h1>, becomes a blank line rather than a lone `#`. A tag inside a heading
 // adds no space, so H<sub>2</sub>O stays one word. The question of an FAQ is written under the heading above it even
-// when both are an <h2>, as with Bootstrap, so its answer keeps the section it belongs to.
+// when both are an <h2>, as with Bootstrap, so its answer keeps the section it belongs to. The headings inside an
+// answer go under its question, and end with it: the next question goes back under the section.
 function render(root, dropSiteFrame) {
   const parts = [];
-  const pending = [{ node: root, heading: null }];
-  let sectionLevel = 0;
+  const pending = [{ node: root, heading: null, inside: { level: 0, shift: 0 } }];
+  // The question of each answer: `level` is its level in the text, or 0 outside a heading, `shift` how many levels
+  // that is below its level in the page, and `section` the level of the heading it is under.
+  const questions = new Map();
+  let section = 0;
   while (pending.length > 0) {
-    // `heading` is the heading the node is in, and `asks` says that it holds the question of an FAQ or sits in one.
-    const { node, closeFrom, heading, asks } = pending.pop();
+    // `heading` is the heading the node is in, `question` the question whose button it is in, and `inside` the
+    // question whose answer it is in.
+    const { node, closeFrom, heading, question, inside } = pending.pop();
     const gap = heading && !BLOCKS.has(node.nodeName) ? '' : ' ';
     if (closeFrom !== undefined) {
       const level = Number(HEADING.exec(node.nodeName)?.[1]);
-      if (level) {
-        const inner = parts.splice(closeFrom).join('').replace(/\s+/g, ' ').trim();
-        const depth = heading.asks ? Math.min(6, Math.max(level, sectionLevel + 1)) : level;
-        parts.push(inner ? `\n\n${'#'.repeat(depth)} ${inner}\n\n` : '\n\n');
-        if (inner && !heading.asks) {
-          sectionLevel = level;
+      const inner = level ? parts.splice(closeFrom).join('').replace(/\s+/g, ' ').trim() : '';
+      if (inner) {
+        const above = heading.question ? section : inside.level;
+        const depth = Math.min(6, Math.max(level + inside.shift, above + 1));
+        parts.push(`\n\n${'#'.repeat(depth)} ${inner}\n\n`);
+        if (heading.question) {
+          Object.assign(heading.question, { level: depth, shift: depth - level });
+        } else {
+          section = depth;
         }
       } else {
-        parts.push(gap);
+        parts.push(level ? '\n\n' : gap);
       }
+      section = questions.get(node)?.section ?? section;
     } else if (node.nodeName === '#text') {
       parts.push(isShownText(node) ? node.value : ' ');
-    } else if (node.childNodes
-      && (!isLeftOut(node, dropSiteFrame) || asksForNextText(node, root, dropSiteFrame))) {
-      parts.push(BLOCKS.has(node.nodeName) ? '\n\n' : gap);
-      const isQuestion = asks || node.nodeName === 'button';
-      const within = HEADING.test(node.nodeName) ? { asks: isQuestion } : heading;
-      if (within && isQuestion) {
-        within.asks = true;
+    } else if (node.childNodes) {
+      const leftOut = isLeftOut(node, dropSiteFrame);
+      const answer = leftOut && !heading?.hasOwnWord ? answerOf(node, root, dropSiteFrame) : null;
+      if (leftOut && !answer) {
+        continue;
       }
-      pending.push({ node, closeFrom: parts.length, heading: within });
-      pushChildren(pending, node, (child) => ({ node: child, heading: within, asks: isQuestion }));
+      parts.push(BLOCKS.has(node.nodeName) ? '\n\n' : gap);
+      const asked = answer ? { level: 0, shift: 0, section } : question;
+      if (answer) {
+        questions.set(answer, asked);
+      }
+      const within = HEADING.test(node.nodeName) ? { hasOwnWord: hasOwnWord(node) } : heading;
+      if (within && asked) {
+        within.question = asked;
+      }
+      const opened = questions.get(node);
+      section = opened?.level || section;
+      const place = { heading: within, question: asked, inside: opened?.level ? opened : inside };
+      pending.push({ node, closeFrom: parts.length, ...place });
+      pushChildren(pending, node, (child) => ({ node: child, ...place }));
     }
   }
   return parts.join('');

@@ -68,6 +68,37 @@ test('a search for a section finds its answers, whether its questions are smalle
   }
 });
 
+test('the headings inside an answer sit under its question, and the next question sits beside it', () => {
+  const item = (level, id, question, answer) => (
+    `<h${level}><button aria-expanded="false" aria-controls="${id}">${question}</button></h${level}>`
+    + `<div id="${id}" class="collapse">${answer}</div>`);
+  for (const level of [2, 3]) {
+    const part = (name, text) => `<h${level + 1}>${name}</h${level + 1}><p>${text}</p>`;
+    const text = htmlToText(`<main><h1>Help</h1><h2>Shipping</h2>
+      ${item(level, 'a', 'Do you deliver abroad?', part('Within Europe', 'In five days.') + part('Elsewhere', 'In ten.'))}
+      ${item(level, 'b', 'Can I return an item?', '<p>Yes, for 30 days.</p>')}
+      <h2>Payment</h2><p>By card.</p></main>`);
+    const { passages } = buildIndex([{ url: '/faq', title: 'Help', text }]);
+    assert.deepEqual(passages.map((passage) => [...passage.sections ?? [], passage.heading, passage.text]), [
+      ['Shipping', 'Do you deliver abroad?', 'Within Europe', 'In five days.'],
+      ['Shipping', 'Do you deliver abroad?', 'Elsewhere', 'In ten.'],
+      ['Shipping', 'Can I return an item?', 'Yes, for 30 days.'],
+      ['Payment', 'By card.'],
+    ]);
+  }
+});
+
+test('a heading with words of its own beside its button stays the heading of a section', () => {
+  const buttons = ['Show', '<svg></svg>'].map((inner) => button(inner));
+  for (const toggle of buttons) {
+    const text = htmlToText(`<main><h2>Returns</h2><p>Within 30 days.</p>
+      <h2>Shipping ${toggle}</h2><div id="a1" class="collapse"><p>${ANSWER}</p></div></main>`);
+    assert.equal(text, `## Returns\n\nWithin 30 days.\n\n## Shipping\n\n${ANSWER}`, toggle);
+  }
+  const numbered = `<main><h2>1. ${button(QUESTION)}</h2><div id="a1" class="collapse"><p>${ANSWER}</p></div></main>`;
+  assert.equal(htmlToText(numbered), `## 1. ${QUESTION}\n\n${ANSWER}`);
+});
+
 test('a button that acts on the page, opens a menu or is hidden stays out', () => {
   const buttons = [
     '<button>Add to cart</button>',
