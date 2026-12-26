@@ -1,5 +1,5 @@
-// The rag-chatbot template on an FAQ accordion, where each question is a button that opens its answer. The question
-// stays with its answer in the index, and a button that acts on the page or opens a menu stays out.
+// The rag-chatbot template on an FAQ accordion, where each question is a button that opens its answer. A question stays
+// in the index above its own answer, and leaves with an answer the page hides or does not hold.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -8,32 +8,57 @@ import { buildIndex, searchIndex } from './siteIndex.mjs';
 
 const QUESTION = 'Do you ship to Canada?';
 const ANSWER = 'Orders arrive in 5 to 8 days.';
+const OTHER = 'We only deliver in Algeria on Fridays.';
 const button = (inner) => `<button type="button" aria-expanded="false" aria-controls="a1">${inner}</button>`;
+const search = (text) => searchIndex(buildIndex([{ url: '/faq', title: 'Help', text }]), 'ship to Canada');
 
 test('a question written as a button that opens its answer stays above it, and a search finds it', () => {
   const items = {
-    // Bootstrap, shadcn/ui and the W3C's accordion pattern.
     'a button in a heading': [`<h2>${button(QUESTION)}</h2>`, `## ${QUESTION}`],
     'a heading in a button': [button(`<h3>${QUESTION}</h3>`), `### ${QUESTION}`],
     'a button alone': [`<div>${button(`<span>${QUESTION}</span>`)}</div>`, QUESTION],
   };
   for (const [name, [question, line]] of Object.entries(items)) {
-    const text = htmlToText(`<main><h1>Help</h1>${question}<div id="a1"><p>${ANSWER}</p></div></main>`);
+    // Bootstrap closes an answer with a class, which leaves it in the text.
+    const html = `<main><h1>Help</h1>${question}<div id="a1" class="collapse"><p>${ANSWER}</p></div></main>`;
+    const text = htmlToText(html);
     assert.equal(text, `# Help\n\n${line}\n\n${ANSWER}`, name);
-    const [hit] = searchIndex(buildIndex([{ url: '/faq', title: 'Help', text }]), 'ship to Canada');
-    assert.ok(hit?.text.includes(ANSWER), name);
+    assert.ok(search(text)[0]?.text.includes(ANSWER), name);
   }
+});
+
+test('a question whose answer is not the next text stays out, so it never stands above another text', () => {
+  const question = `<h2>${button(QUESTION)}</h2>`;
+  const pages = {
+    'hidden, as the accordion of the W3C': `${question}<div id="a1" hidden>${ANSWER}</div><p>${OTHER}</p>`,
+    'hidden by its style': `${question}<div id="a1" style="display:none">${ANSWER}</div><p>${OTHER}</p>`,
+    'empty, as Radix leaves it': `${question}<div id="a1"></div><p>${OTHER}</p>`,
+    'not in the page': `${question}<p>${OTHER}</p>`,
+    'after another text': `${question}<p>${OTHER}</p><div id="a1">${ANSWER}</div>`,
+    'in an element that holds the question too': `<div id="a1">${question}<p>${OTHER}</p></div>`,
+    'not named by the button': `<h2><button aria-expanded="false">${QUESTION}</button></h2><p>${OTHER}</p>`,
+  };
+  for (const [name, html] of Object.entries(pages)) {
+    const text = htmlToText(`<main><h1>Help</h1>${html}</main>`);
+    assert.ok(!text.includes(QUESTION), name);
+    assert.ok(text.includes(OTHER), name);
+    assert.deepEqual(search(text), [], name);
+  }
+  const outside = `<main><p>${OTHER}</p>${question}</main><div id="a1">${ANSWER}</div>`;
+  assert.equal(htmlToText(outside), OTHER);
 });
 
 test('a button that acts on the page, opens a menu or is hidden stays out', () => {
   const buttons = [
     '<button>Add to cart</button>',
     '<h2><button>Add to cart</button></h2>',
-    '<button aria-expanded="false" aria-haspopup="menu">Sort by</button>',
-    '<button aria-expanded="false" hidden>Old question</button>',
-    '<nav><button aria-expanded="false">Products</button></nav>',
+    '<button aria-expanded="false" aria-controls="a1" hidden>Old question</button><div id="a1"></div>',
+    '<nav><button aria-expanded="false" aria-controls="a1">Products</button></nav><div id="a1"></div>',
   ];
   for (const html of buttons) {
     assert.equal(htmlToText(`<main><p>Open daily.</p>${html}</main>`), 'Open daily.', html);
   }
+  const menu = '<button aria-expanded="false" aria-haspopup="menu" aria-controls="m1">Sort by</button>'
+    + '<ul id="m1" class="closed"><li>Price</li></ul>';
+  assert.equal(htmlToText(`<main>${menu}</main>`), 'Price');
 });

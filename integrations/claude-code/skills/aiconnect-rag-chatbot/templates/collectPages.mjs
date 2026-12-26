@@ -75,16 +75,8 @@ function isHidden(node) {
     || isHidingStyle(attribs.style ?? '');
 }
 
-// Whether a button opens a part of the page, as the question of an FAQ accordion opens its answer. Its words name that
-// part, so they stay in the text. A button that opens a menu says so with aria-haspopup.
-function opensPart(node) {
-  const names = (node.attrs ?? []).map(({ name }) => name);
-  return node.nodeName === 'button' && names.includes('aria-expanded') && !names.includes('aria-haspopup');
-}
-
 function isLeftOut(node, dropSiteFrame) {
-  return isHidden(node) || (CHROME.has(node.nodeName) && !opensPart(node))
-    || (dropSiteFrame && SITE_FRAME.has(node.nodeName));
+  return isHidden(node) || CHROME.has(node.nodeName) || (dropSiteFrame && SITE_FRAME.has(node.nodeName));
 }
 
 function isShownText(node) {
@@ -98,6 +90,48 @@ function pushChildren(pending, node, toItem) {
   for (let index = node.childNodes.length - 1; index >= 0; index -= 1) {
     pending.push(toItem(node.childNodes[index]));
   }
+}
+
+// The node that follows `node` in document order inside `root`, past its own children.
+function nodeAfter(node, root) {
+  for (let at = node; at !== root; at = at.parentNode) {
+    const siblings = at.parentNode.childNodes;
+    const next = siblings[siblings.indexOf(at) + 1];
+    if (next) {
+      return next;
+    }
+  }
+  return null;
+}
+
+// Whether a button is the question of an FAQ accordion, which opens the answer right under it: the next text of `root`
+// is in the element its aria-controls names. The words of such a button stay in the text. An answer that is hidden or
+// missing leaves its question out too, since the question would stand above the text of something else. A button that
+// opens a menu says so with aria-haspopup.
+function asksForNextText(button, root, dropSiteFrame) {
+  const attribs = Object.fromEntries((button.attrs ?? []).map(({ name, value }) => [name, value]));
+  if (button.nodeName !== 'button' || isHidden(button) || !('aria-expanded' in attribs) || 'aria-haspopup' in attribs) {
+    return false;
+  }
+  const ids = (attribs['aria-controls'] ?? '').split(/\s+/).filter(Boolean);
+  let answer = null;
+  let end = null;
+  let next = ids.length ? nodeAfter(button, root) : null;
+  while (next && next !== end) {
+    if (next.nodeName === '#text' && next.value.trim() && isShownText(next)) {
+      return answer !== null;
+    }
+    if (!answer && next.nodeName === 'button') {
+      return false;
+    }
+    if (!answer && next.attrs?.some(({ name, value }) => name === 'id' && ids.includes(value))) {
+      answer = next;
+      end = nodeAfter(next, root);
+    }
+    const [child] = isLeftOut(next, dropSiteFrame) ? [] : next.childNodes ?? [];
+    next = child ?? nodeAfter(next, root);
+  }
+  return false;
 }
 
 // The first element named `name` in document order that a visitor sees. Walked with a stack, not recursion, so a
@@ -136,7 +170,8 @@ function render(root, dropSiteFrame) {
       }
     } else if (node.nodeName === '#text') {
       parts.push(isShownText(node) ? node.value : ' ');
-    } else if (node.childNodes && !isLeftOut(node, dropSiteFrame)) {
+    } else if (node.childNodes
+      && (!isLeftOut(node, dropSiteFrame) || asksForNextText(node, root, dropSiteFrame))) {
       parts.push(BLOCKS.has(node.nodeName) ? '\n\n' : gap);
       pending.push({ node, closeFrom: parts.length, inHeading });
       const within = inHeading || HEADING.test(node.nodeName);
