@@ -153,18 +153,25 @@ function findFirst(root, name) {
 
 // The text of `root`, a blank line before each block and each heading turned into a Markdown heading. A heading
 // with no text, such as a logo image in an <h1>, becomes a blank line rather than a lone `#`. A tag inside a heading
-// adds no space, so H<sub>2</sub>O stays one word.
+// adds no space, so H<sub>2</sub>O stays one word. The question of an FAQ is written under the heading above it even
+// when both are an <h2>, as with Bootstrap, so its answer keeps the section it belongs to.
 function render(root, dropSiteFrame) {
   const parts = [];
-  const pending = [{ node: root, inHeading: false }];
+  const pending = [{ node: root, heading: null }];
+  let sectionLevel = 0;
   while (pending.length > 0) {
-    const { node, closeFrom, inHeading } = pending.pop();
-    const gap = inHeading && !BLOCKS.has(node.nodeName) ? '' : ' ';
+    // `heading` is the heading the node is in, and `asks` says that it holds the question of an FAQ or sits in one.
+    const { node, closeFrom, heading, asks } = pending.pop();
+    const gap = heading && !BLOCKS.has(node.nodeName) ? '' : ' ';
     if (closeFrom !== undefined) {
-      const level = HEADING.exec(node.nodeName)?.[1];
+      const level = Number(HEADING.exec(node.nodeName)?.[1]);
       if (level) {
         const inner = parts.splice(closeFrom).join('').replace(/\s+/g, ' ').trim();
-        parts.push(inner ? `\n\n${'#'.repeat(Number(level))} ${inner}\n\n` : '\n\n');
+        const depth = heading.asks ? Math.min(6, Math.max(level, sectionLevel + 1)) : level;
+        parts.push(inner ? `\n\n${'#'.repeat(depth)} ${inner}\n\n` : '\n\n');
+        if (inner && !heading.asks) {
+          sectionLevel = level;
+        }
       } else {
         parts.push(gap);
       }
@@ -173,9 +180,13 @@ function render(root, dropSiteFrame) {
     } else if (node.childNodes
       && (!isLeftOut(node, dropSiteFrame) || asksForNextText(node, root, dropSiteFrame))) {
       parts.push(BLOCKS.has(node.nodeName) ? '\n\n' : gap);
-      pending.push({ node, closeFrom: parts.length, inHeading });
-      const within = inHeading || HEADING.test(node.nodeName);
-      pushChildren(pending, node, (child) => ({ node: child, inHeading: within }));
+      const isQuestion = asks || node.nodeName === 'button';
+      const within = HEADING.test(node.nodeName) ? { asks: isQuestion } : heading;
+      if (within && isQuestion) {
+        within.asks = true;
+      }
+      pending.push({ node, closeFrom: parts.length, heading: within });
+      pushChildren(pending, node, (child) => ({ node: child, heading: within, asks: isQuestion }));
     }
   }
   return parts.join('');

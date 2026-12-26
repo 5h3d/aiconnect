@@ -48,6 +48,26 @@ test('a question whose answer is not the next text stays out, so it never stands
   assert.equal(htmlToText(outside), OTHER);
 });
 
+test('a search for a section finds its answers, whether its questions are smaller headings or the same', () => {
+  const item = (level, id, question, answer) => (
+    `<h${level}><button aria-expanded="false" aria-controls="${id}">${question}</button></h${level}>`
+    + `<div id="${id}" class="collapse">${answer}</div>`);
+  // Bootstrap writes a question as an <h2>, often under a section that is an <h2> too.
+  for (const level of [2, 3]) {
+    const text = htmlToText(`<main><h1>Help</h1>
+      <h2>Shipping</h2>${item(level, 'a', 'How long does it take?', 'It takes 5 to 8 days.')}
+      <h2>Warranty</h2>${item(level, 'b', 'What is covered?', 'Broken parts, for two years.')}
+      ${item(level, 'c', 'Who pays the return?', 'We do.')}</main>`);
+    const index = buildIndex([{ url: '/faq', title: 'Help', text }]);
+    assert.deepEqual(searchIndex(index, 'warranty').map((hit) => hit.text).sort(),
+      ['Broken parts, for two years.', 'We do.']);
+    assert.deepEqual(searchIndex(index, 'how long is the warranty').find((hit) => hit.text.startsWith('Broken')), {
+      title: 'Help', sections: ['Warranty'], heading: 'What is covered?', url: '/faq',
+      text: 'Broken parts, for two years.',
+    });
+  }
+});
+
 test('a button that acts on the page, opens a menu or is hidden stays out', () => {
   const buttons = [
     '<button>Add to cart</button>',

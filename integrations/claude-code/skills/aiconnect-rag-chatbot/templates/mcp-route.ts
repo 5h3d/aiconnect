@@ -42,7 +42,7 @@ function createServer(): McpServer {
   server.registerTool('search_site', {
     title: 'Search the site',
     description: 'Search the pages of this site. Returns up to `limit` passages as JSON, each with its page title, '
-      + 'section heading, path and text. Use the words the site would use; if nothing matches, the answer is [] '
+      + 'section headings, path and text. Use the words the site would use; if nothing matches, the answer is [] '
       + 'and a shorter query or a synonym is the next try. Cite the path of each page you use.',
     inputSchema: {
       query: z.string().min(2).max(200).describe('Words to look for, such as "return policy" or "delivery Lyon"'),

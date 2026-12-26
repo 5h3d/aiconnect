@@ -4,7 +4,7 @@
 
 /**
  * @typedef {{ url: string, title: string, text: string }} Page
- * @typedef {{ url: string, title: string, heading: string, text: string }} Passage
+ * @typedef {{ url: string, title: string, sections?: string[], heading: string, text: string }} Passage
  * @typedef {Passage & { headings?: string[], length: number, terms: Record<string, number> }} IndexedPassage
  * @typedef {{ builtAt: string, pages: number, averageLength: number,
  *   documentFrequency: Record<string, number>, passages: IndexedPassage[] }} SiteIndex
@@ -96,25 +96,32 @@ function piecesOf(block) {
 // sections are cut at paragraph ends, and a paragraph longer than a passage at sentence ends.
 // `headings` lists the headings written since the passage before it, so a heading directly under another one, such as
 // "Price" under "Starter plan", keeps both. A passage that goes on with its section has none.
+// `sections` lists the headings the passage's own one sits under, outermost first and without the page's title, such as
+// "Warranty" above the question "What is covered?".
 /** @param {Page} page @returns {(Passage & { headings?: string[] })[]} */
 export function passagesOf(page) {
   const passages = [];
   let heading = page.title;
   let headings = [];
+  let path = [];
   let buffer = '';
   const flush = () => {
     if (buffer.trim()) {
       const opening = headings.length ? { headings } : {};
-      passages.push({ url: page.url, title: page.title, heading, ...opening, text: buffer.trim() });
+      const names = path.slice(0, -1).map(({ name }) => name).filter((name) => name !== page.title);
+      const sections = names.length ? { sections: names } : {};
+      passages.push({ url: page.url, title: page.title, ...sections, heading, ...opening, text: buffer.trim() });
       headings = [];
     }
     buffer = '';
   };
   for (const block of page.text.split(/\n{2,}/)) {
-    const headingMatch = /^#{1,6}\s+(.+)$/.exec(block.trim());
+    const headingMatch = /^(#{1,6})\s+(.+)$/.exec(block.trim());
     if (headingMatch) {
       flush();
-      heading = headingMatch[1].trim();
+      const level = headingMatch[1].length;
+      heading = headingMatch[2].trim();
+      path = [...path.filter((above) => above.level < level), { level, name: heading }];
       headings.push(heading);
       continue;
     }
@@ -141,7 +148,7 @@ function countTerms(tokens) {
 /** @param {Page[]} pages @param {string} [builtAt] @returns {SiteIndex} */
 export function buildIndex(pages, builtAt = new Date().toISOString()) {
   const passages = pages.flatMap(passagesOf).map((passage) => {
-    const titleTokens = tokenize(`${passage.title} ${passage.heading}`);
+    const titleTokens = tokenize([passage.title, ...passage.sections ?? [], passage.heading].join(' '));
     const tokens = [...tokenize(passage.text), ...Array(TITLE_WEIGHT).fill(titleTokens).flat()];
     return { ...passage, length: tokens.length, terms: countTerms(tokens) };
   });
@@ -180,7 +187,8 @@ export function searchIndex(index, query, limit = 5) {
     .filter((hit) => hit.score > 0)
     .sort((left, right) => right.score - left.score)
     .slice(0, limit)
-    .map(({ passage }) => ({ title: passage.title, heading: passage.heading, url: passage.url, text: passage.text }));
+    .map(({ passage: { title, sections, heading, url, text } }) => (
+      { title, ...(sections ? { sections } : {}), heading, url, text }));
 }
 
 // A whole page of the index, by its address path, for a follow up question about one page. The headings that open
