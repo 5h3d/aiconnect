@@ -3,7 +3,7 @@ name: aiconnect-mcp-tools
 description: Turn a website's server, API or services into an MCP server whose tools a visitor's own AI calls through AI Connect, and design those tools so a model uses them well. Works from the site's routes and services or from an OpenAPI file. Use when building or reviewing the MCP server behind a site's AI mode or chat, exposing a catalogue, search, booking or account features to AI, converting a REST API or OpenAPI description into MCP tools, writing tool names, descriptions and input schemas, or when the user mentions McpToolSource, an AI native website, or making a site's data usable by AI.
 metadata:
   author: TensorPass
-  version: "0.2.3"
+  version: "0.2.4"
 ---
 
 # Turn a site's server into MCP tools for AI Connect
@@ -118,13 +118,16 @@ server.registerTool('book_tickets', {
 }, bookTickets);
 ```
 
-Then name in the page's `approval` rules the tools the site always confirms with the visitor, whatever the mode: `{ tool: 'book_tickets', effect: 'ask' }`, `{ tool: 'refund_*', effect: 'ask' }`, or `{ tool: 'book_tickets', when: (args) => Number(args.seats) > 4, effect: 'ask' }` for a condition on the arguments. A rule with `effect: 'deny'` keeps a tool from running from the chat at all. A rule with `effect: 'verify'` asks the visitor's second factor first, and `effect: 'cosign'` hands the call to a second person the site names; the tool's handler then reads the one time approval token in the call's `_meta` and checks it before it writes:
+Then name in the page's `approval` rules the tools the site always confirms with the visitor, whatever the mode: `{ tool: 'book_tickets', effect: 'ask' }`, `{ tool: 'refund_*', effect: 'ask' }`, or `{ tool: 'book_tickets', when: (args) => Number(args.seats) > 4, effect: 'ask' }` for a condition on the arguments. A rule with `effect: 'deny'` keeps a tool from running from the chat at all. A rule with `effect: 'verify'` asks the visitor's second factor first, and `effect: 'cosign'` hands the call to a second person the site names; the tool's handler then reads the one time approval token in the call's `_meta` and checks it before it writes. `@modelcontextprotocol/sdk` gives a handler the call's `_meta` as `extra._meta` and `@modelcontextprotocol/server` as `extra.mcpReq._meta`, so the handler reads both:
 
 ```ts
 import { APPROVAL_TOKEN_META, verifyApprovalToken } from '@tensorpass/aiconnect/approval-token';
 
-server.registerTool('issue_refund', { description: 'Refund an order', inputSchema }, async (args, extra) => {
-  const token = extra._meta?.[APPROVAL_TOKEN_META];
+type CallExtra = { _meta?: Record<string, unknown>; mcpReq?: { _meta?: Record<string, unknown> } };
+
+server.registerTool('issue_refund', { description: 'Refund an order', inputSchema }, async (args, extra: CallExtra) => {
+  const meta = extra._meta ?? extra.mcpReq?._meta;
+  const token = meta?.[APPROVAL_TOKEN_META];
   await verifyApprovalToken(String(token ?? ''), { toolName: 'issue_refund', arguments: args, visitorId: session.id },
     { key: APPROVAL_KEY, store });
   return refund(args);
@@ -135,14 +138,15 @@ server.registerTool('issue_refund', { description: 'Refund an order', inputSchem
 
 The chat keeps every completed step and tells the model when an action's outcome is unknown: it saves the model's answer that asks for tools before any of them runs and each result as it returns, and a call whose result never came reads to the model as interrupted with an unknown outcome, so the model checks before doing it again. This stops most repeats. It cannot guarantee that an action runs once, since the page can close after the server acted and before its answer arrived. A tool that spends money, or changes something that must not happen twice, therefore takes an `ask` rule, which shows a card for each call, or a `verify` rule whose handler checks the one time approval token as above. The token is bound to the tool, the hash of its arguments, the visitor and an expiry, and `verifyApprovalToken` refuses it when it is used again, so a second identical action needs a second approval. The handler may also refuse the same action from the same visitor within a short window, such as a second identical order within a minute.
 
-The browser may also send one call twice by itself. When a connection drops before the answer, it sends the request again on another connection, and the page never knows: on 24 December 2026, in Chrome 159, one approved order reached a test shop three times within 12 milliseconds. `McpToolSource` therefore gives each call an idempotency key, 16 random bytes in the call's `_meta` under `app.tensorpass/idempotencyKey` (`IDEMPOTENCY_KEY_META`), and every copy of the call carries the same key. The handler keeps the key with what it wrote, writes nothing for a key it already holds, and answers with the first result:
+The browser may also send one call twice by itself. When a connection drops before the answer, it sends the request again on another connection, and the page never knows: on 24 December 2026, in Chrome 159, one approved order reached a test shop three times within 12 milliseconds. `McpToolSource` therefore gives each call an idempotency key, 16 random bytes in the call's `_meta` under `app.tensorpass/idempotencyKey` (`IDEMPOTENCY_KEY_META`), and every copy of the call carries the same key. The handler keeps the key with what it wrote, writes nothing for a key it already holds, and answers with the first result. It reads the key from the same two places, with the `CallExtra` type above:
 
 ```ts
 import { randomUUID } from 'node:crypto';
 import { IDEMPOTENCY_KEY_META } from '@tensorpass/aiconnect/approval-token';
 
-server.registerTool('place_order', { description: 'Place an order', inputSchema }, async ({ title }, extra) => {
-  const key = String(extra._meta?.[IDEMPOTENCY_KEY_META] ?? randomUUID());
+server.registerTool('place_order', { description: 'Place an order', inputSchema }, async ({ title }, extra: CallExtra) => {
+  const meta = extra._meta ?? extra.mcpReq?._meta;
+  const key = String(meta?.[IDEMPOTENCY_KEY_META] ?? randomUUID());
   // `idempotency_key` is a unique column, so the database refuses a second order for a copy of the call.
   await db.query(
     'INSERT INTO orders (idempotency_key, visitor_id, title) VALUES ($1, $2, $3) ON CONFLICT (idempotency_key) DO NOTHING',
