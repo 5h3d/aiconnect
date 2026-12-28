@@ -104,7 +104,8 @@ const SKILL = 'integrations/claude-code/skills/aiconnect-mcp-tools/SKILL.md';
 // what the block takes from its imports and from the site around it.
 function documented(document: string, tool: string, scope: Record<string, unknown>) {
   const text = readFileSync(new URL(`../../../${document}`, import.meta.url), 'utf8');
-  const blocks = [...text.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code);
+  // A checkout on Windows ends its lines with CRLF.
+  const blocks = [...text.matchAll(/```ts\r?\n([\s\S]*?)```/g)].map(([, code]) => code);
   const block = blocks.find((code) => code.includes(`registerTool('${tool}'`));
   assert.ok(block, `${document} registers ${tool}`);
   const code = stripTypeScriptTypes(block.replace(/^import .*$/gm, ''));
