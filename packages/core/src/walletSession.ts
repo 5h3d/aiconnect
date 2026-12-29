@@ -3,6 +3,7 @@
 // account that answers, when that account has a transcription service.
 
 import type { Dictation } from './dictation.ts';
+import { withoutRefusedTools } from './refusedTools.ts';
 import type { ChatRequest, ChatResponse, ProviderSession, WalletLink } from './types.ts';
 import type { ChatEvent, WalletChatParams, WalletProvider } from './walletProvider.ts';
 
@@ -25,7 +26,8 @@ export function walletSession(
   return {
     providerId: 'aiwallet',
     model: link.model ?? '',
-    chat: async (request) => {
+    chat: async (asked) => {
+      const request = withoutRefusedTools(asked, link.providerName);
       const params: WalletChatParams = {
         messages: request.messages, tools: request.tools, options: request.options, ...(devId ? { devId } : {}),
       };

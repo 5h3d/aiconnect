@@ -74,6 +74,26 @@ test('without a devId or model, neither is invented', async () => {
   assert.equal('devId' in (calls[0]?.params as object), false);
 });
 
+// An account refuses the whole chat for one such tool, so every question of the visitor would stay without an answer.
+test('an account is offered only the tools it takes', async (context) => {
+  const warn = context.mock.method(console, 'warn', () => {});
+  const { wallet, calls } = fakeWallet();
+  const inputSchema = { type: 'object', properties: { q: { type: 'string' } } };
+  const tools = [
+    { name: 'find_book', description: 'Find a book', inputSchema },
+    { name: 'find_size', description: 'Find a size', inputSchema: { type: 'object', properties: { größe: {} } } },
+    { name: 'shop.find', description: 'Find a product', inputSchema },
+  ];
+
+  for (const providerName of ['Claude', 'ChatGPT', 'Auto']) {
+    await walletSession(wallet, { connected: true, providerName }, undefined).chat({ messages: [], tools });
+  }
+
+  const names = calls.map((call) => (call.params as { tools: { name: string }[] }).tools.map(({ name }) => name));
+  assert.deepEqual(names, [['find_book'], ['find_book', 'find_size'], ['find_book', 'find_size', 'shop.find']]);
+  assert.equal(warn.mock.callCount(), 3);
+});
+
 test('dictation needs both a wallet that dictates and an account that transcribes', () => {
   const { wallet } = fakeWallet();
   const dictate = () => ({ sendFrame: () => {}, finish: () => Promise.resolve('') });
