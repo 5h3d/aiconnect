@@ -102,6 +102,9 @@ product --name='Trail Runner Laces' --regular_price=5 --manage_stock=true --stoc
 # e2e/hidden-prices.php hides the price of these two, as a plugin that hides prices does.
 product --name='Trail Runner Gloves' --regular_price=40 --sale_price=30 --manage_stock=true --stock_quantity=5
 product --name='Trail Runner Poles' --regular_price=60
+# The same file discounts the first of these on its page, and a sign-up fee on the page of the second.
+product --name='Trail Runner Box' --regular_price=50
+product --name='Trail Runner Club' --regular_price=25
 
 # The WooCommerce tests, once for each stock display setting of the shop, which the pass names in WP_WOOCOMMERCE.
 for format in always low_amount no_amount; do
