@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ChatResponse, WalletLink } from './types.ts';
+import type { ChatRequest, ChatResponse, WalletLink } from './types.ts';
 import type { ChatEvent, WalletProvider } from './walletProvider.ts';
 import { walletDictation, walletSession } from './walletSession.ts';
 
@@ -72,6 +72,23 @@ test('without a devId or model, neither is invented', async () => {
   assert.equal(session.model, '');
   assert.deepEqual(calls[0]?.params, { messages: [], tools: undefined, options: undefined });
   assert.equal('devId' in (calls[0]?.params as object), false);
+});
+
+// Google's responseSchema reaches the wallet without `additionalProperties`, which both ChatGPT and Claude refuse.
+test('a chat asks for JSON the way the connected account takes it', async () => {
+  const { wallet, calls } = fakeWallet();
+  const schema = { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] };
+  const messages = [{ role: 'user' as const, content: 'Name a city.' }];
+
+  for (const providerName of ['ChatGPT', 'Claude']) {
+    const session = walletSession(wallet, { connected: true, providerName }, undefined);
+    await session.chat({ messages, options: { responseFormat: { type: 'json', schema } } });
+    await session.chat({ messages, options: { responseFormat: { type: 'json' } } });
+  }
+
+  const closed = { type: 'json', schema: { ...schema, additionalProperties: false } };
+  const formats = calls.map((call) => (call.params as { options: ChatRequest['options'] }).options?.responseFormat);
+  assert.deepEqual(formats, [closed, { type: 'json' }, closed, undefined]);
 });
 
 test('dictation needs both a wallet that dictates and an account that transcribes', () => {

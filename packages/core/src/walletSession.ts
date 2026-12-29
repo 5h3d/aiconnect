@@ -5,6 +5,7 @@
 import type { Dictation } from './dictation.ts';
 import type { ChatRequest, ChatResponse, ProviderSession, WalletLink } from './types.ts';
 import type { ChatEvent, WalletChatParams, WalletProvider } from './walletProvider.ts';
+import { withWalletFormat } from './walletResponseFormat.ts';
 
 // Hands each event the wallet streams to the request's hook for it.
 function chatListener(request: ChatRequest): (event: ChatEvent) => void {
@@ -25,7 +26,8 @@ export function walletSession(
   return {
     providerId: 'aiwallet',
     model: link.model ?? '',
-    chat: async (request) => {
+    chat: async (asked) => {
+      const request = withWalletFormat(asked, link.providerName);
       const params: WalletChatParams = {
         messages: request.messages, tools: request.tools, options: request.options, ...(devId ? { devId } : {}),
       };
